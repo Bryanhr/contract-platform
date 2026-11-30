@@ -3,6 +3,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { NgIcon } from '@ng-icons/core';
 import { focusField } from '../../../../core/focus-field';
 import { listPageQuery, readListPage } from '../../../../core/list-page';
+import { fetchAllPages } from '../../../../core/models/page';
 import { isUnreachable, unreachable } from '../../../../core/outage';
 import { FieldTip } from '../../../../shared/field-tip/field-tip';
 import { NumberField } from '../../../../shared/number-field/number-field';
@@ -401,44 +402,44 @@ export class PlanForm {
       this.failed.set('Identificador de plan inválido.');
       return;
     }
+    this.serviceLoading.set(true);
+    this.serviceFailure.set('');
     try {
-      const plan = await getPlan(this.id);
-      await this.loadServices();
+      const planPromise = getPlan(this.id);
+      const servicesPromise = Promise.all([getPlanServices(this.id), fetchAllPages(getSupportServices)]);
+      const plan = await planPromise;
       this.draft.set({
         name: plan.name,
         responseTimeHours: String(plan.responseTimeHours),
         monthlyCost: String(plan.monthlyCost),
         durationMonths: String(plan.durationMonths),
       });
+      try {
+        const [services, options] = await servicesPromise;
+        this.planServices.set(services);
+        this.serviceOptions.set(options);
+        const seeded = Object.fromEntries(
+          services.map((service) => [
+            service.supportServiceId,
+            {
+              monthlyLimit: String(service.monthlyLimit),
+              extraCost: String(service.extraCost),
+            },
+          ]),
+        );
+        this.pendingServices.set(seeded);
+        this.originalServices.set(structuredClone(seeded));
+        if (services.length > 0) this.openServicesPanel();
+      } catch (error) {
+        if (apiErrorStatus(error) === 401) await this.router.navigateByUrl('/login');
+        else if (!isUnreachable(error)) this.serviceFailure.set('No se pudieron cargar los servicios.');
+      } finally {
+        this.serviceLoading.set(false);
+      }
     } catch (error) {
+      this.serviceLoading.set(false);
       if (apiErrorStatus(error) === 401) await this.router.navigateByUrl('/login');
       else if (!isUnreachable(error)) this.failed.set('No se pudo cargar el plan.');
-    }
-  }
-
-  private async loadServices() {
-    this.serviceLoading.set(true);
-    try {
-      const [services, options] = await Promise.all([getPlanServices(this.id), getSupportServices()]);
-      this.planServices.set(services);
-      this.serviceOptions.set(options);
-      const seeded = Object.fromEntries(
-        services.map((service) => [
-          service.supportServiceId,
-          {
-            monthlyLimit: String(service.monthlyLimit),
-            extraCost: String(service.extraCost),
-          },
-        ]),
-      );
-      this.pendingServices.set(seeded);
-      this.originalServices.set(structuredClone(seeded));
-      if (services.length > 0) this.openServicesPanel();
-    } catch (error) {
-      if (apiErrorStatus(error) === 401) await this.router.navigateByUrl('/login');
-      else if (!isUnreachable(error)) this.serviceFailure.set('No se pudieron cargar los servicios.');
-    } finally {
-      this.serviceLoading.set(false);
     }
   }
 
@@ -446,7 +447,7 @@ export class PlanForm {
     this.serviceLoading.set(true);
     this.serviceFailure.set('');
     try {
-      this.serviceOptions.set(await getSupportServices());
+      this.serviceOptions.set(await fetchAllPages(getSupportServices));
     } catch (error) {
       if (apiErrorStatus(error) === 401) await this.router.navigateByUrl('/login');
       else if (!isUnreachable(error)) this.serviceFailure.set('No se pudieron cargar los servicios.');

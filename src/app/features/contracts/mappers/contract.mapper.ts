@@ -13,17 +13,40 @@ const VIGENCIA: Record<Exclude<ContractResponse['validity'], null>, { vigencia: 
   EXPIRED: { vigencia: 'vencido', vigenciaNombre: 'Vencido' },
 };
 
-export function toContract(contract: ContractResponse, representante = ''): ContractSummary {
+export function toContractResponse(response: ContractResponse): ContractResponse {
   return {
-    id: String(contract.id),
-    cliente: contract.customerName,
-    representante: contratoRepresentante(contract, representante),
-    plan: contract.planName,
-    startDate: contract.startDate ?? '',
-    inicio: contract.startDate ?? '',
-    fin: contract.endDate ?? '',
-    ...FIRMA[contract.status],
-    ...(contract.validity ? VIGENCIA[contract.validity] : { vigencia: null, vigenciaNombre: null }),
+    id: response.id,
+    customerId: response.customerId,
+    customerName: response.customerName,
+    customerRepresentative: response.customerRepresentative ?? null,
+    planId: response.planId,
+    planName: response.planName,
+    issueDate: response.issueDate ?? null,
+    startDate: response.startDate ?? null,
+    endDate: response.endDate ?? null,
+    amount: response.amount ?? null,
+    status: response.status,
+    signedDate: response.signedDate ?? null,
+    validity: response.validity ?? null,
+  };
+}
+
+export function toContractResponses(responses: ContractResponse[]): ContractResponse[] {
+  return responses.map(toContractResponse);
+}
+
+export function toContract(contract: ContractResponse, representante = ''): ContractSummary {
+  const normalized = toContractResponse(contract);
+  return {
+    id: String(normalized.id),
+    cliente: normalized.customerName,
+    representante: contratoRepresentante(normalized, representante),
+    plan: normalized.planName,
+    startDate: normalized.startDate ?? '',
+    inicio: normalized.startDate ?? '',
+    fin: normalized.endDate ?? '',
+    ...FIRMA[normalized.status],
+    ...(normalized.validity ? VIGENCIA[normalized.validity] : { vigencia: null, vigenciaNombre: null }),
   };
 }
 

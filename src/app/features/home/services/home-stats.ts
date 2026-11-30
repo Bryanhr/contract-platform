@@ -1,3 +1,4 @@
+import { Page } from '../../../core/models/page';
 import { getContracts } from '../../contracts/services/contract-api';
 import { getCustomers } from '../../customers/services/customer-api';
 import { getPlans } from '../../plans/services/plan-api';
@@ -46,15 +47,21 @@ export function loadHomeStats() {
     countOf(getContracts()),
   ])
     .then(([customers, services, plans, templates, contracts]) => {
+      const previous = readHomeStats();
       const stats: HomeStat[] = [
         { id: 'clients', icon: 'lucideBuilding2', label: 'Clientes', value: customers },
         { id: 'services', icon: 'lucideWrench', label: 'Servicios', value: services },
         { id: 'plans', icon: 'lucideLayers', label: 'Planes', value: plans },
         { id: 'templates', icon: 'lucideScrollText', label: 'Plantillas', value: templates },
         { id: 'contracts', icon: 'lucideFileText', label: 'Contratos', value: contracts },
-      ];
+      ].map((stat) => ({
+        ...stat,
+        value: stat.value ?? previous?.find((item) => item.id === stat.id)?.value ?? null,
+      }));
       cachedStats = stats;
-      sessionStorage.setItem(KEY, JSON.stringify(stats));
+      if (stats.every((stat) => typeof stat.value === 'number')) {
+        sessionStorage.setItem(KEY, JSON.stringify(stats));
+      }
       return stats;
     })
     .catch((error: unknown) => {
@@ -64,11 +71,11 @@ export function loadHomeStats() {
   return statsRequest;
 }
 
-async function countOf(request: Promise<unknown[]>): Promise<number> {
+async function countOf(request: Promise<Page<unknown>>): Promise<number | null> {
   try {
-    const list = await request;
-    return Array.isArray(list) ? list.length : 0;
+    const page = await request;
+    return typeof page.totalElements === 'number' ? page.totalElements : page.content.length;
   } catch {
-    return 0;
+    return null;
   }
 }

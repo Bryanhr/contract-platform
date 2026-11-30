@@ -1,20 +1,33 @@
 import { api } from '../../../core/api';
+import { Page, normalizePage } from '../../../core/models/page';
 import { forgetContracts } from '../../contracts/services/contract-api';
 import { toClient, toClients, toCustomerRequest } from '../mappers/customer.mapper';
 import { Client } from '../models/client';
 import { CustomerResponse } from '../models/customer-response';
 
-let customersRequest: Promise<Client[]> | undefined;
+const customersCache = new Map<string, Promise<Page<Client>>>();
 
-export function getCustomers() {
-  customersRequest ??= api
-    .get<CustomerResponse[]>('/customers')
-    .then(toClients)
+export function getCustomers(page = 0, search = '') {
+  const key = `${page}|${search}`;
+  const cached = customersCache.get(key);
+  if (cached) return cached;
+
+  const query = new URLSearchParams({ page: String(page) });
+  if (search) query.set('search', search);
+
+  const request = api
+    .get<Page<CustomerResponse>>(`/customers?${query.toString()}`)
+    .then((response) => {
+      const page = normalizePage<CustomerResponse>(response);
+      return { ...page, content: toClients(page.content) };
+    })
     .catch((error: unknown) => {
-      customersRequest = undefined;
+      customersCache.delete(key);
       throw error;
     });
-  return customersRequest;
+
+  customersCache.set(key, request);
+  return request;
 }
 
 export function getCustomer(id: string) {
@@ -35,6 +48,6 @@ export function deleteCustomer(id: string) {
 
 // Contracts show the customer's name and representative, so they go stale too.
 function forget() {
-  customersRequest = undefined;
+  customersCache.clear();
   forgetContracts();
 }

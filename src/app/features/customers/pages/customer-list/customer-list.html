@@ -13,7 +13,7 @@
     @if (!unreachable()) {
       <p class="lead">No se pudieron cargar los clientes.</p>
     }
-  } @else if (customers()?.length === 0) {
+  } @else if (customers()?.length === 0 && !query()) {
     <app-empty-state icon="lucideBuilding2" message="Todavía no hay clientes." />
   } @else {
     <div class="search">

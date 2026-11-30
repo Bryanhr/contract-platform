@@ -13,7 +13,7 @@
     @if (!unreachable()) {
       <p class="lead">{{ failed() }}</p>
     }
-  } @else if (plans()?.length === 0) {
+  } @else if (plans()?.length === 0 && !query()) {
     <app-empty-state icon="lucideClipboardList" message="Todavía no hay planes." />
   } @else {
     <div class="search">

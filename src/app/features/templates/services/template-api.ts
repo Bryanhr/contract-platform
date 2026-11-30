@@ -1,25 +1,42 @@
 import { api } from '../../../core/api';
 import { ApiError } from '../../../core/models/api-error';
+import { Page, normalizePage } from '../../../core/models/page';
 import { toTemplate, toTemplateRequest, toTemplates } from '../mappers/template.mapper';
 import { Template, TemplateRequest } from '../models/template';
 import { TemplateResponse } from '../models/template-response';
 
-let templatesRequest: Promise<Template[]> | undefined;
+const templatesCache = new Map<string, Promise<Page<Template>>>();
 
-export function getTemplates() {
-  templatesRequest ??= api
-    .get<TemplateResponse[]>('/templates')
-    .then(toTemplates)
+export function getTemplates(page = 0, search = '') {
+  const key = `${page}|${search}`;
+  const cached = templatesCache.get(key);
+  if (cached) return cached;
+
+  const query = new URLSearchParams({ page: String(page) });
+  if (search) {
+    query.set('search', search);
+    query.set('name', search);
+  }
+
+  const request = api
+    .get<Page<TemplateResponse>>(`/templates?${query.toString()}`)
+    .then((response) => {
+      const page = normalizePage<TemplateResponse>(response);
+      return { ...page, content: toTemplates(page.content) };
+    })
     .catch((error: unknown) => {
-      templatesRequest = undefined;
+      templatesCache.delete(key);
       throw error;
     });
-  return templatesRequest;
+
+  templatesCache.set(key, request);
+  return request;
 }
 
 /** One template per plan — load with GET /templates?planId= */
 export async function getTemplateByPlan(planId: number): Promise<Template> {
-  const list = await api.get<TemplateResponse[]>(`/templates?planId=${planId}`).then(toTemplates);
+  const response = await api.get<Page<TemplateResponse> | TemplateResponse[]>(`/templates?planId=${planId}`);
+  const list = Array.isArray(response) ? toTemplates(response) : toTemplates(normalizePage<TemplateResponse>(response).content);
   const found = list[0];
   if (found) return found;
   const missing: ApiError = { status: 404, body: null };
@@ -45,5 +62,5 @@ export function deleteTemplate(id: number) {
 }
 
 export function forgetTemplates() {
-  templatesRequest = undefined;
+  templatesCache.clear();
 }

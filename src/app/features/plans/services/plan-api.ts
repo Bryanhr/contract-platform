@@ -1,28 +1,55 @@
 import { api } from '../../../core/api';
+import { Page, normalizePage } from '../../../core/models/page';
+import {
+  PlanServiceLinkResponse,
+  PlanResponse,
+  toPlan,
+  toPlanServiceLink,
+  toPlanServiceLinks,
+  toPlans,
+} from '../mappers/plan.mapper';
 import { PlanServiceAddRequest, PlanServiceLink, PlanServiceRequest } from '../models/plan-service-link';
 import { Plan } from '../models/plan';
 import { PlanRequest } from '../models/plan-request';
 
-let plansRequest: Promise<Plan[]> | undefined;
+const plansCache = new Map<string, Promise<Page<Plan>>>();
 
-export function getPlans() {
-  plansRequest ??= api.get<Plan[]>('/plans').catch((error: unknown) => {
-    plansRequest = undefined;
-    throw error;
-  });
-  return plansRequest;
+export function getPlans(page = 0, search = '') {
+  const key = `${page}|${search}`;
+  const cached = plansCache.get(key);
+  if (cached) return cached;
+
+  const query = new URLSearchParams({ page: String(page) });
+  if (search) {
+    query.set('search', search);
+    query.set('name', search);
+  }
+
+  const request = api
+    .get<Page<PlanResponse>>(`/plans?${query.toString()}`)
+    .then((response) => {
+      const page = normalizePage<PlanResponse>(response);
+      return { ...page, content: toPlans(page.content) };
+    })
+    .catch((error: unknown) => {
+      plansCache.delete(key);
+      throw error;
+    });
+
+  plansCache.set(key, request);
+  return request;
 }
 
 export function getPlan(id: number) {
-  return api.get<Plan>(`/plans/${id}`);
+  return api.get<PlanResponse>(`/plans/${id}`).then(toPlan);
 }
 
 export function createPlan(plan: PlanRequest) {
-  return api.post<Plan>('/plans', plan).finally(forget);
+  return api.post<PlanResponse>('/plans', plan).then(toPlan).finally(forget);
 }
 
 export function updatePlan(id: number, plan: PlanRequest) {
-  return api.put<Plan>(`/plans/${id}`, plan).finally(forget);
+  return api.put<PlanResponse>(`/plans/${id}`, plan).then(toPlan).finally(forget);
 }
 
 export async function deletePlan(id: number) {
@@ -46,16 +73,33 @@ function isNotFound(error: unknown) {
   );
 }
 
-export function getPlanServices(planId: number) {
-  return api.get<PlanServiceLink[]>(`/plans/${planId}/services`);
+export async function getPlanServices(planId: number) {
+  const response = await api.get<PlanServiceLinkResponse[] | Page<PlanServiceLinkResponse>>(
+    `/plans/${planId}/services`,
+  );
+  if (Array.isArray(response)) return toPlanServiceLinks(response);
+  const page = normalizePage<PlanServiceLinkResponse>(response);
+  if (page.totalPages > 1) {
+    const items = [...page.content];
+    for (let p = 1; p < page.totalPages; p += 1) {
+      const next = normalizePage<PlanServiceLinkResponse>(
+        await api.get<Page<PlanServiceLinkResponse>>(`/plans/${planId}/services?page=${p}`),
+      );
+      items.push(...next.content);
+    }
+    return toPlanServiceLinks(items);
+  }
+  return toPlanServiceLinks(page.content);
 }
 
 export function addPlanService(planId: number, request: PlanServiceAddRequest) {
-  return api.post<PlanServiceLink>(`/plans/${planId}/services`, request);
+  return api.post<PlanServiceLinkResponse>(`/plans/${planId}/services`, request).then(toPlanServiceLink);
 }
 
 export function updatePlanService(planId: number, serviceId: number, request: PlanServiceRequest) {
-  return api.put<PlanServiceLink>(`/plans/${planId}/services/${serviceId}`, request);
+  return api
+    .put<PlanServiceLinkResponse>(`/plans/${planId}/services/${serviceId}`, request)
+    .then(toPlanServiceLink);
 }
 
 export function removePlanService(planId: number, serviceId: number) {
@@ -63,5 +107,5 @@ export function removePlanService(planId: number, serviceId: number) {
 }
 
 function forget() {
-  plansRequest = undefined;
+  plansCache.clear();
 }
