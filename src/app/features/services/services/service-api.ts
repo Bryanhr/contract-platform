@@ -1,4 +1,5 @@
 import { api } from '../../../core/api';
+import { Page, normalizePage } from '../../../core/models/page';
 import {
   ServiceTypeResponse,
   SupportServiceResponse,
@@ -14,29 +15,45 @@ import {
   SupportServiceRequest,
 } from '../models/service-catalog';
 
-let typesRequest: Promise<ServiceType[]> | undefined;
-let servicesRequest: Promise<SupportService[]> | undefined;
+const typesCache = new Map<number, Promise<Page<ServiceType>>>();
+const servicesCache = new Map<number, Promise<Page<SupportService>>>();
 
-export function getServiceTypes() {
-  typesRequest ??= api
-    .get<ServiceTypeResponse[]>('/service-types')
-    .then(toServiceTypes)
+export function getServiceTypes(page = 0) {
+  const cached = typesCache.get(page);
+  if (cached) return cached;
+
+  const request = api
+    .get<Page<ServiceTypeResponse>>(`/service-types?page=${page}`)
+    .then((response) => {
+      const page = normalizePage<ServiceTypeResponse>(response);
+      return { ...page, content: toServiceTypes(page.content) };
+    })
     .catch((error: unknown) => {
-      typesRequest = undefined;
+      typesCache.delete(page);
       throw error;
     });
-  return typesRequest;
+
+  typesCache.set(page, request);
+  return request;
 }
 
-export function getSupportServices() {
-  servicesRequest ??= api
-    .get<SupportServiceResponse[]>('/support-services')
-    .then(toSupportServices)
+export function getSupportServices(page = 0) {
+  const cached = servicesCache.get(page);
+  if (cached) return cached;
+
+  const request = api
+    .get<Page<SupportServiceResponse>>(`/support-services?page=${page}`)
+    .then((response) => {
+      const page = normalizePage<SupportServiceResponse>(response);
+      return { ...page, content: toSupportServices(page.content) };
+    })
     .catch((error: unknown) => {
-      servicesRequest = undefined;
+      servicesCache.delete(page);
       throw error;
     });
-  return servicesRequest;
+
+  servicesCache.set(page, request);
+  return request;
 }
 
 export function createServiceType(request: ServiceTypeRequest) {
@@ -73,6 +90,6 @@ export function deleteSupportService(id: number) {
 }
 
 export function forgetServiceCatalog() {
-  typesRequest = undefined;
-  servicesRequest = undefined;
+  typesCache.clear();
+  servicesCache.clear();
 }

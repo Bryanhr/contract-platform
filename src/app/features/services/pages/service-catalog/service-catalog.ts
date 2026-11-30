@@ -2,6 +2,7 @@ import { Component, DestroyRef, ElementRef, inject, signal, viewChild } from '@a
 import { Router, RouterLink } from '@angular/router';
 import { NgIcon, provideIcons } from '@ng-icons/core';
 import { lucidePlus } from '@ng-icons/lucide';
+import { fetchAllPages } from '../../../../core/models/page';
 import { isUnreachable, unreachable } from '../../../../core/outage';
 import { EmptyState } from '../../../../shared/empty-state/empty-state';
 import { Toast, ToastTone } from '../../../../shared/toast/toast';
@@ -340,7 +341,10 @@ export class ServiceCatalog {
   private async load() {
     this.failed.set('');
     try {
-      const [types, services] = await Promise.all([getServiceTypes(), getSupportServices()]);
+      const [types, services] = await Promise.all([
+        fetchAllPages(getServiceTypes),
+        fetchAllPages(getSupportServices),
+      ]);
       this.types.set(sortByName(types));
       this.services.set(sortByName(services));
     } catch (error) {

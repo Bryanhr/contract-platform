@@ -12,6 +12,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { NgIcon } from '@ng-icons/core';
 import { map } from 'rxjs';
 import { focusField } from '../../../../core/focus-field';
+import { fetchAllPages } from '../../../../core/models/page';
 import { isUnreachable, unreachable } from '../../../../core/outage';
 import { EmptyState } from '../../../../shared/empty-state/empty-state';
 import { Shell } from '../../../../shell/shell';
@@ -264,15 +265,65 @@ export class ContractDraft {
 
   private async bootstrap() {
     try {
-      const templates = await getTemplates();
-      this.templates.set(templates);
-
       const id = this.contractId();
+      const templatesPromise = fetchAllPages(getTemplates);
+      const customersPromise = fetchAllPages(getCustomers).catch((error: unknown) => {
+        if (!isUnreachable(error)) this.clientsFailed.set(true);
+        return [] as Client[];
+      });
+
       if (id) {
-        await this.hydrateEdit(id, templates);
+        const [templates, contract, clients] = await Promise.all([
+          templatesPromise,
+          getContract(id),
+          customersPromise,
+        ]);
+        this.templates.set(templates);
+        if (contract.status === 'SIGNED') {
+          await this.router.navigateByUrl('/contracts');
+          return;
+        }
+        const template = templates.find((item) => item.planId === contract.planId);
+        if (!template || !contract.startDate) {
+          this.failed.set(true);
+          return;
+        }
+        this.editTemplateId.set(String(template.id));
+        this.issuedOn.set(contract.issueDate || todayIso());
+        this.startMin.set(contract.startDate < this.today ? contract.startDate : this.today);
+        const customerId = String(contract.customerId);
+        this.draft.set({
+          cliente: customerId,
+          inicio: contract.startDate,
+        });
+        // Clients last so the select mounts once with the saved cliente already set.
+        this.clients.set(
+          clients.some((item) => item.id === customerId) || !contract.customerName
+            ? clients
+            : [
+                {
+                  id: customerId,
+                  empresa: contract.customerName,
+                  ruc: '',
+                  representante: contract.customerRepresentative ?? '',
+                  domicilio: '',
+                  correo: '',
+                  telefono: '',
+                },
+                ...clients,
+              ],
+        );
+        const detail = await getPlan(template.planId).catch(() => null);
+        if (!detail) {
+          this.failed.set(true);
+          return;
+        }
+        this.plan.set(detail);
         return;
       }
 
+      const templates = await templatesPromise;
+      this.templates.set(templates);
       const template = templates.find((item) => String(item.id) === this.templateParam());
       if (template) {
         void getPlan(template.planId).then(
@@ -280,68 +331,7 @@ export class ContractDraft {
           () => this.plan.set(null),
         );
       }
-
-      void getCustomers().then(
-        (list) => this.clients.set(list),
-        (error: unknown) => {
-          this.clients.set([]);
-          if (!isUnreachable(error)) this.clientsFailed.set(true);
-        },
-      );
-    } catch {
-      this.failed.set(true);
-    }
-  }
-
-  private async hydrateEdit(id: string, templates: Template[]) {
-    try {
-      const [contract, clients] = await Promise.all([
-        getContract(id),
-        getCustomers().catch((error: unknown) => {
-          if (!isUnreachable(error)) this.clientsFailed.set(true);
-          return [] as Client[];
-        }),
-      ]);
-      if (contract.status === 'SIGNED') {
-        await this.router.navigateByUrl('/contracts');
-        return;
-      }
-      const template = templates.find((item) => item.planId === contract.planId);
-      if (!template || !contract.startDate) {
-        this.failed.set(true);
-        return;
-      }
-      const detail = await getPlan(template.planId).catch(() => null);
-      if (!detail) {
-        this.failed.set(true);
-        return;
-      }
-      this.plan.set(detail);
-      this.editTemplateId.set(String(template.id));
-      this.issuedOn.set(contract.issueDate || todayIso());
-      this.startMin.set(contract.startDate < this.today ? contract.startDate : this.today);
-      const customerId = String(contract.customerId);
-      this.draft.set({
-        cliente: customerId,
-        inicio: contract.startDate,
-      });
-      // Clients last so the select mounts once with the saved cliente already set.
-      this.clients.set(
-        clients.some((item) => item.id === customerId) || !contract.customerName
-          ? clients
-          : [
-              {
-                id: customerId,
-                empresa: contract.customerName,
-                ruc: '',
-                representante: contract.customerRepresentative ?? '',
-                domicilio: '',
-                correo: '',
-                telefono: '',
-              },
-              ...clients,
-            ],
-      );
+      void customersPromise.then((list) => this.clients.set(list));
     } catch (error) {
       if (isUnreachable(error)) return;
       this.failed.set(true);

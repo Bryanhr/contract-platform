@@ -41,6 +41,7 @@ export class ContractList {
   protected readonly uploading = signal('');
   protected readonly toast = signal<{ message: string; tone: ToastTone } | null>(null);
   protected readonly page = signal(this.initial.page);
+  protected readonly totalPages = signal(1);
   protected readonly filters = signal<ContractFilters>({ ...this.initial.filters });
   protected readonly dateInputs = signal({
     startDate: this.initial.filters.startDate,
@@ -58,34 +59,10 @@ export class ContractList {
   protected readonly date = formatCalendarDate;
   protected readonly unreachable = unreachable;
 
-  protected readonly filteredContracts = computed(() => {
-    const { startDate, endDate } = this.filters();
-    return (this.contracts() ?? []).filter((contract) => {
-      const contractStart = normalizeCalendarDate(contract.startDate);
-      return (
-        (!startDate || (contractStart !== '' && contractStart >= startDate)) &&
-        (!endDate || (contractStart !== '' && contractStart <= endDate))
-      );
-    });
-  });
-
-  protected readonly pageCount = computed(() =>
-    Math.max(1, Math.ceil(this.filteredContracts().length / this.pageSize)),
-  );
-
-  protected readonly pages = computed(() =>
-    Array.from({ length: this.pageCount() }, (_, index) => index + 1),
-  );
-
-  protected readonly visible = computed(() => {
-    const list = [...this.filteredContracts()].sort(
-      (left, right) =>
-        left.cliente.localeCompare(right.cliente, 'es', { sensitivity: 'base' }) ||
-        left.plan.localeCompare(right.plan, 'es', { sensitivity: 'base' }),
-    );
-    const start = (this.page() - 1) * this.pageSize;
-    return list.slice(start, start + this.pageSize);
-  });
+  protected readonly filteredContracts = computed(() => this.contracts() ?? []);
+  protected readonly pageCount = computed(() => Math.max(1, this.totalPages()));
+  protected readonly pages = computed(() => Array.from({ length: this.pageCount() }, (_, index) => index + 1));
+  protected readonly visible = computed(() => this.filteredContracts());
 
   protected readonly filtering = computed(() => {
     const current = this.filters();
@@ -146,8 +123,7 @@ export class ContractList {
       startDate: dates.startDate,
       endDate: dates.endDate,
     }));
-    this.page.set(1);
-    this.syncFiltersUrl(1);
+    void this.load({ resetPage: true });
   }
 
   protected clearFilters() {
@@ -162,6 +138,7 @@ export class ContractList {
     const page = Math.min(this.pageCount(), Math.max(1, next));
     if (page === this.page()) return;
     this.setPage(page);
+    void this.load();
     const heading = document.querySelector('main.content')?.querySelector<HTMLElement>('h1');
     const scroller = heading?.closest('.content');
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -203,7 +180,7 @@ export class ContractList {
     this.clearToast();
     try {
       await uploadSigned(id, file);
-      this.contracts.set(await getContracts(this.filters()));
+      await this.load();
     } catch (error) {
       if (isUnreachable(error)) return;
       if (this.startDatePassed(id) && conflictStatus(error)) {
@@ -279,15 +256,22 @@ export class ContractList {
 
   private async load(options: { resetPage?: boolean } = {}) {
     this.failed.set(false);
-    this.contracts.set(null);
     const page = options.resetPage ? 1 : this.page();
     if (options.resetPage) this.page.set(1);
     this.syncFiltersUrl(page);
     try {
-      const list = await getContracts(this.filters());
-      this.contracts.set(list);
-      const clamped = Math.min(this.page(), this.pageCount());
-      if (clamped !== this.page()) this.setPage(clamped);
+      const response = await getContracts(this.filters(), page - 1);
+      this.totalPages.set(Math.max(1, response.totalPages || 1));
+      const clamped = Math.min(page, this.pageCount());
+      if (clamped !== page) {
+        this.page.set(clamped);
+        this.syncFiltersUrl(clamped);
+        const retry = await getContracts(this.filters(), clamped - 1);
+        this.contracts.set(retry.content);
+        this.totalPages.set(Math.max(1, retry.totalPages || 1));
+      } else {
+        this.contracts.set(response.content);
+      }
     } catch {
       this.failed.set(true);
     }

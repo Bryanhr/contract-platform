@@ -66,7 +66,6 @@ export class ContractDetail {
 
     try {
       const contract = await getContract(id);
-      this.contract.set(contract);
       try {
         const services = await getPlanServices(contract.planId);
         this.services.set(services.map((service) => ({
@@ -84,6 +83,7 @@ export class ContractDetail {
         }
         this.servicesFailed.set(true);
       }
+      this.contract.set(contract);
     } catch (error) {
       if (apiErrorStatus(error) === 401) {
         await this.router.navigateByUrl('/login');

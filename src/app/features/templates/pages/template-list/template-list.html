@@ -13,7 +13,7 @@
     @if (!unreachable()) {
       <p class="lead">{{ failed() }}</p>
     }
-  } @else if (templates()?.length === 0) {
+  } @else if (templates()?.length === 0 && !query()) {
     <app-empty-state icon="lucideFileSignature" message="Todavía no hay plantillas." />
   } @else {
     <div class="search">

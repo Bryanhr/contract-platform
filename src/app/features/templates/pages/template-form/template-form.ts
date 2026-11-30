@@ -3,6 +3,7 @@ import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { NgIcon } from '@ng-icons/core';
 import { focusField } from '../../../../core/focus-field';
 import { listPageQuery, readListPage } from '../../../../core/list-page';
+import { fetchAllPages } from '../../../../core/models/page';
 import { isUnreachable, unreachable } from '../../../../core/outage';
 import { EmptyState } from '../../../../shared/empty-state/empty-state';
 import { Shell } from '../../../../shell/shell';
@@ -19,7 +20,7 @@ import {
 import { TEMPLATE_FIELDS, fieldLabel } from '../../document/template-fields';
 import { templateIcons } from '../../icons';
 import { EditorBlock, EditorBlockKind, EditorPiece } from '../../models/editor-block';
-import { TemplateContentMode, TemplateRequest } from '../../models/template';
+import { Template, TemplateContentMode, TemplateRequest } from '../../models/template';
 import {
   createTemplate,
   getTemplateByPlan,
@@ -236,8 +237,16 @@ export class TemplateForm {
 
   private async bootstrap() {
     try {
-      const [plans, templates] = await Promise.all([getPlans(), getTemplates()]);
-      const taken = new Set(templates.map((template) => Number(template.planId)));
+      const templatePromise =
+        this.editing && Number.isSafeInteger(this.planRouteId) && this.planRouteId > 0
+          ? getTemplateByPlan(this.planRouteId)
+          : Promise.resolve<Template | null>(null);
+      const [plans, templates, template] = await Promise.all([
+        fetchAllPages<Plan>(getPlans),
+        fetchAllPages<Template>(getTemplates),
+        templatePromise,
+      ]);
+      const taken = new Set(templates.map((item) => Number(item.planId)));
       const sorted = [...plans].sort((a, b) => a.name.localeCompare(b.name, 'es', { sensitivity: 'base' }));
 
       if (!this.editing) {
@@ -246,12 +255,11 @@ export class TemplateForm {
         return;
       }
 
-      if (!Number.isSafeInteger(this.planRouteId) || this.planRouteId <= 0) {
+      if (!template) {
         this.failed.set(true);
         return;
       }
 
-      const template = await getTemplateByPlan(this.planRouteId);
       this.templateId = Number(template.id);
       this.name.set(template.name ?? '');
       this.planId.set(String(template.planId));

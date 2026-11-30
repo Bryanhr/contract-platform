@@ -4,6 +4,7 @@ import { NgIcon } from '@ng-icons/core';
 import { unreachable } from '../../../../core/outage';
 import { Shell } from '../../../../shell/shell';
 import { contractIcons } from '../../icons';
+import { fetchAllPages } from '../../../../core/models/page';
 import { Template } from '../../models/template';
 import { getTemplates } from '../../services/contract-api';
 
@@ -21,7 +22,7 @@ export class TemplatePick {
   protected readonly unreachable = unreachable;
 
   constructor() {
-    void getTemplates().then(
+    void fetchAllPages(getTemplates).then(
       (list) => this.templates.set(list),
       () => this.failed.set(true),
     );
